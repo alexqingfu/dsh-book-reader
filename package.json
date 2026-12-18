@@ -1,0 +1,48 @@
+{
+  "name": "@local/dsh-book-reader",
+  "version": "0.1.0",
+  "private": true,
+  "description": "读书台：在 DSH 里导入图书或别人的读书记录包（带笔记和答疑），阅读、提问、记笔记并导出读书记录包。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "dependencies": {
+    "entities": "^6.0.1",
+    "fast-xml-parser": "^5.3.3",
+    "fflate": "^0.8.2",
+    "node-html-parser": "^7.1.0",
+    "pdfjs-dist": "^5.4.530"
+  }
+}

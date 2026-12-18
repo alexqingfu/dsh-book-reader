@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="dbr-book-grad" x1="7" y1="8" x2="29" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#38BDF8" />
+      <stop offset="1" stop-color="#2563EB" />
+    </linearGradient>
+    <linearGradient id="dbr-mark-grad" x1="21" y1="8" x2="25" y2="19" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBBF24" />
+      <stop offset="1" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <path d="M7.5 10.5C7.5 9.39543 8.39543 8.5 9.5 8.5H15.2C16.65 8.5 17.65 9.15 18 10.2C18.35 9.15 19.35 8.5 20.8 8.5H26.5C27.6046 8.5 28.5 9.39543 28.5 10.5V24.5C28.5 25.6046 27.6046 26.5 26.5 26.5H20.6C19.35 26.5 18.45 27.05 18 27.9C17.55 27.05 16.65 26.5 15.4 26.5H9.5C8.39543 26.5 7.5 25.6046 7.5 24.5V10.5Z" stroke="url(#dbr-book-grad)" stroke-width="2.2" stroke-linejoin="round" />
+  <path d="M18 10.4V27.4" stroke="url(#dbr-book-grad)" stroke-width="2" stroke-linecap="round" />
+  <path d="M10.5 13.5H15M10.5 17H15M10.5 20.5H14" stroke="url(#dbr-book-grad)" stroke-width="1.7" stroke-linecap="round" />
+  <path d="M22 8.5H25.2V17.6L23.6 16.3L22 17.6V8.5Z" fill="url(#dbr-mark-grad)" />
+</svg>

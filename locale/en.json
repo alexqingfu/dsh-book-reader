@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Book reader",
+    "description": "Open Book reader from the left sidebar to import TXT, Markdown, EPUB, or text-layer PDF books into your local DSH library and read by chapter. You can also import someone's reading-record bundle (.reading-record.json) as a book: their notes and AI Q&As come along, and you can keep editing notes and asking questions on top of them. Select any passage to ask AI questions using your configured DSH model or save reading notes. Once marked finished, export a self-contained reading record bundle (dsh-book-reading-record v1) with full book text, notes, questions, and answers. Data stays in DSH_HOME/dsh-book-reader; AI queries send the surrounding chapter excerpt to the selected model provider; image-only scanned PDFs without OCR are rejected; disabling the plugin hides the sidebar panel and book_reader tool while keeping stored books and exports intact.",
+    "detail": "docs/DETAIL.md"
+  }
+}

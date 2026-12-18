@@ -1,0 +1,4 @@
+- insert:
+    - id: book-reader
+      name: '@local/dsh-book-reader'
+      config: {}

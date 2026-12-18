@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "读书台",
+    "description": "在左侧边栏打开「读书台」，将 TXT、Markdown、EPUB 或文字版 PDF 导入本地书库直接分章阅读；也能把别人导出的读书记录包（.reading-record.json）当成一本书导入，自动带上对方的笔记与 AI 答疑，你可以在上面继续改笔记、继续提问。划选任意段落即可用 DSH 当前配置的模型 AI 答疑、记录摘录；标记读完后可导出包含全书正文、笔记、疑问及 AI 解答的标准记录包（dsh-book-reading-record v1）。图书与记录默认保存在 DSH_HOME/dsh-book-reader；提问时会将当前章节片段发送至所选模型；不支持未做 OCR 的纯扫描图片 PDF；停用插件后侧边栏入口与 book_reader 工具隐藏，本地已存图书与导出包保留不变。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
