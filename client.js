@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     // 后端请求体上限 120 MB，图书要转成 Base64 传输，原始文件留出余量后限制在 85 MB。
     const MAX_IMPORT_FILE_BYTES = 85 * 1024 * 1024
     const MAX_IMPORT_FILE_MB = Math.floor(MAX_IMPORT_FILE_BYTES / (1024 * 1024))
+    const CURRENT_PARSE_VERSION = 2
 
     const ZH_DICT = {
       panelTitle: '读书台',
@@ -86,6 +87,13 @@ window.__ModuleLoader__.load({
       exportedBannerSingle: '已导出《{title}》记录包：{path}',
       exportedBannerMulti: '已导出 {count} 本已读完图书至：{dir}',
       importedBanner: '已添加 {count} 本书到书架。',
+      upgradedBanner: '已按新版重新排版《{title}》，插图和章节已更新，阅读进度和笔记已保留。',
+      upgradedBannerMany: '已按新版重新排版 {count} 本书，插图和章节已更新，进度和笔记已保留。',
+      updateLayoutBtn: '更新图文排版',
+      upgradeBtnHint: '选择这本书的原始文件重新排版：恢复书内插图、按目录整理章节，阅读进度和笔记会保留。',
+      legacyLayoutHint: '这本书是旧版解析的：书内插图没有显示，章节也可能零碎。点「更新图文排版」选择原书文件即可修复，进度和笔记会保留。',
+      busyUpgrading: '正在重新排版，整理章节和插图…',
+      figureAlt: '书内插图',
       unsupportedFile: '不支持的格式，请选择 TXT、Markdown、EPUB、文字版 PDF 或读书记录包。',
       emptyFile: '这个文件是空的，没有内容可导入。',
       oversizeFile: '文件超过 {limit} MB，太大了，暂时无法导入。',
@@ -171,6 +179,13 @@ window.__ModuleLoader__.load({
       exportedBannerSingle: 'Exported "{title}" bundle: {path}',
       exportedBannerMulti: 'Exported {count} finished books to: {dir}',
       importedBanner: 'Added {count} books to your shelf.',
+      upgradedBanner: 'Re-typeset "{title}" with the new layout. Illustrations and chapters are updated; your progress and notes are kept.',
+      upgradedBannerMany: 'Re-typeset {count} books with the new layout. Illustrations and chapters are updated; progress and notes are kept.',
+      updateLayoutBtn: 'Refresh layout',
+      upgradeBtnHint: 'Choose the original file for this book to restore illustrations and organize chapters by its contents. Progress and notes are kept.',
+      legacyLayoutHint: 'This book was parsed by the old version: illustrations are missing and chapters may be fragmented. Click "Refresh layout" and choose the original file; progress and notes are kept.',
+      busyUpgrading: 'Re-typesetting chapters and illustrations…',
+      figureAlt: 'Illustration',
       unsupportedFile: 'Unsupported format. Choose TXT, Markdown, EPUB, a text-layer PDF, or a reading-record bundle.',
       emptyFile: 'This file is empty, so there is nothing to import.',
       oversizeFile: 'This file is larger than {limit} MB and cannot be imported right now.',
@@ -206,6 +221,11 @@ window.__ModuleLoader__.load({
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
+    }
+
+    /** 书内插图的同源地址，由读书台后端按书号和资源名读取。 */
+    function assetUrl(bookId, asset) {
+      return new URL(`${API_PREFIX}/asset/${encodeURIComponent(bookId)}/${encodeURIComponent(asset)}`, document.baseURI).toString()
     }
 
     /** 调用宿主读书台接口，失败时直接抛出清晰错误。 */
@@ -482,6 +502,10 @@ window.__ModuleLoader__.load({
 .dbr-banner-success {
   border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-border-l2));
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, var(--dsw-alias-bg-layer-1));
+}
+.dbr-banner-info {
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, var(--dsw-alias-bg-layer-1));
 }
 .dbr-banner-text {
   min-width: 0;
@@ -768,6 +792,20 @@ window.__ModuleLoader__.load({
 .dbr-para.is-located {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
   outline: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 50%, transparent);
+}
+.dbr-figure {
+  margin: 18px 0;
+  padding: 0;
+  text-align: center;
+}
+.dbr-figure-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  user-select: none;
 }
 .dbr-chapter-nav {
   display: flex;
@@ -1057,6 +1095,8 @@ window.__ModuleLoader__.load({
           )
 
           const fileInputRef = React.useRef(null)
+          const upgradeInputRef = React.useRef(null)
+          const upgradeTargetRef = React.useRef('')
           const articleRef = React.useRef(null)
           const articleScrollRef = React.useRef(null)
           const dragDepthRef = React.useRef(0)
@@ -1067,6 +1107,7 @@ window.__ModuleLoader__.load({
           const [errorMsg, setErrorMsg] = React.useState('')
           const [exportNotice, setExportNotice] = React.useState(null)
           const [importNotice, setImportNotice] = React.useState(null)
+          const [upgradeNotice, setUpgradeNotice] = React.useState(null)
           const [dragActive, setDragActive] = React.useState(false)
           const [confirmDeleteId, setConfirmDeleteId] = React.useState('')
 
@@ -1150,6 +1191,7 @@ window.__ModuleLoader__.load({
             setErrorMsg('')
             setExportNotice(null)
             setImportNotice(null)
+            setUpgradeNotice(null)
             try {
               const { book, record } = await callApi('book', { id: bookId })
               setActiveBook(book)
@@ -1189,8 +1231,10 @@ window.__ModuleLoader__.load({
             if (!files.length || busyKind) return
             setErrorMsg('')
             setImportNotice(null)
+            setUpgradeNotice(null)
             setBusyKind('import')
-            let importedCount = 0
+            let addedCount = 0
+            const upgradedBooks = []
             let lastImported = null
             const failures = []
             const describeFailure = (file, message) => (files.length > 1 ? `${file.name}：${message}` : `《${file.name}》：${message}`)
@@ -1204,8 +1248,10 @@ window.__ModuleLoader__.load({
                 try {
                   const bytes = new Uint8Array(await file.arrayBuffer())
                   const dataBase64 = bytesToBase64(bytes)
-                  lastImported = await callApi('import', { filename: file.name, dataBase64 })
-                  importedCount += 1
+                  const res = await callApi('import', { filename: file.name, dataBase64 })
+                  lastImported = res
+                  if (res.upgraded) upgradedBooks.push({ id: String(res.book?.id || ''), title: String(res.book?.title || '') })
+                  else addedCount += 1
                 } catch (err) {
                   failures.push(describeFailure(file, String(err?.message || err)))
                 }
@@ -1214,11 +1260,24 @@ window.__ModuleLoader__.load({
               if (failures.length) {
                 setErrorMsg(failures.join('；'))
               }
-              // 阅读中拖入只加入书架并保留当前进度，书架上单本导入后直接打开。
-              if (!activeBook && !failures.length && files.length === 1 && lastImported?.book?.id) {
-                await openBook(lastImported.book.id)
-              } else if (importedCount > 0) {
-                setImportNotice({ count: importedCount })
+              // 阅读中拖入只加入书架并保留当前进度；整批里若有当前正在读的旧书被升级，无论它排第几个都刷新它。
+              const activeUpgrade = activeBook ? upgradedBooks.find((item) => item.id === activeBook.id) || null : null
+              const openedFromShelf = !activeBook && !failures.length && files.length === 1 && Boolean(lastImported?.book?.id)
+              if (activeUpgrade) {
+                const opened = await openBook(activeUpgrade.id)
+                if (addedCount > 0) setImportNotice({ count: addedCount })
+                if (opened) setUpgradeNotice({ title: activeUpgrade.title, count: upgradedBooks.length })
+              } else if (openedFromShelf) {
+                const opened = await openBook(lastImported.book.id)
+                if (opened && lastImported.upgraded) setUpgradeNotice({ title: String(lastImported.book?.title || ''), count: 1 })
+              } else {
+                if (addedCount > 0) setImportNotice({ count: addedCount })
+                if (upgradedBooks.length > 0) {
+                  setUpgradeNotice({
+                    title: upgradedBooks.length === 1 ? upgradedBooks[0].title : '',
+                    count: upgradedBooks.length,
+                  })
+                }
               }
             } finally {
               setBusyKind('')
@@ -1230,6 +1289,45 @@ window.__ModuleLoader__.load({
             event.target.value = ''
             void importFiles(files)
           }
+
+          const handleUpgradeSelected = async (event) => {
+            const file = event.target.files?.[0]
+            const targetId = upgradeTargetRef.current
+            event.target.value = ''
+            upgradeTargetRef.current = ''
+            if (!file || !targetId || busyKind) return
+            setErrorMsg('')
+            setImportNotice(null)
+            setUpgradeNotice(null)
+            setBusyKind('upgrade')
+            try {
+              const bytes = new Uint8Array(await file.arrayBuffer())
+              const res = await callApi('reparse', { id: targetId, filename: file.name, dataBase64: bytesToBase64(bytes) })
+              await refreshShelf()
+              const targetIsActive = activeBook?.id === targetId
+              const opened = targetIsActive ? await openBook(targetId) : true
+              if (opened) setUpgradeNotice({ title: res.book?.title || activeBook?.title || '', count: 1 })
+            } catch (err) {
+              setErrorMsg(String(err?.message || err))
+            } finally {
+              setBusyKind('')
+            }
+          }
+
+          const requestUpgrade = (bookId) => {
+            if (!bookId || busyKind) return
+            setErrorMsg('')
+            upgradeTargetRef.current = bookId
+            upgradeInputRef.current?.click()
+          }
+
+          const renderUpgradeInput = () => h('input', {
+            ref: upgradeInputRef,
+            type: 'file',
+            accept: '.txt,.text,.md,.markdown,.epub,.pdf',
+            style: { display: 'none' },
+            onChange: handleUpgradeSelected,
+          })
 
           const hasDraggedFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files')
 
@@ -1524,6 +1622,32 @@ window.__ModuleLoader__.load({
             [activeChapter?.id, activeChapter?.text],
           )
 
+          // 新版章节按 blocks 还原图文顺序；旧书没有 blocks 时仍按纯文本段落显示。
+          // 段落偏移与章节 text（各文本块以换行相连）保持一致，划词与笔记定位不受图片影响。
+          const renderItems = React.useMemo(() => {
+            const blocks = activeChapter?.blocks
+            if (!Array.isArray(blocks) || !blocks.length) {
+              return paragraphs.map((para) => ({ kind: 'para', text: para.text, start: para.start, end: para.end }))
+            }
+            const items = []
+            let offset = 0
+            for (const block of blocks) {
+              if (block?.type === 'figure' && block.asset) {
+                items.push({ kind: 'figure', asset: String(block.asset), alt: String(block.alt || '') })
+                continue
+              }
+              if (block?.type !== 'text') continue
+              const lines = String(block.text || '').split('\n')
+              for (const line of lines) {
+                const start = offset
+                const end = offset + line.length
+                if (line.trim()) items.push({ kind: 'para', text: line, start, end })
+                offset = end + 1
+              }
+            }
+            return items
+          }, [activeChapter?.id, activeChapter?.text, activeChapter?.blocks, paragraphs])
+
           const isParaLocated = (para) => {
             if (!locatedSpan) return false
             if (Number.isFinite(locatedSpan.start) && Number.isFinite(locatedSpan.end) && locatedSpan.end >= locatedSpan.start) {
@@ -1540,9 +1664,13 @@ window.__ModuleLoader__.load({
           const totalNotesCount = shelf.reduce((sum, b) => sum + (Number(b.noteCount) || 0), 0)
           const totalQuestionsCount = shelf.reduce((sum, b) => sum + (Number(b.questionCount) || 0), 0)
 
+          const isLegacyBook = (book) => Boolean(book) && !book.importedFromRecord && (Number(book.parseVersion) || 1) < CURRENT_PARSE_VERSION
+
           const busyLabel = busyKind === 'import'
             ? tr('busyImporting')
-            : busyKind === 'ask'
+            : busyKind === 'upgrade'
+              ? tr('busyUpgrading')
+              : busyKind === 'ask'
               ? tr('busyAsking')
               : busyKind === 'export'
                 ? tr('busyExporting')
@@ -1588,12 +1716,35 @@ window.__ModuleLoader__.load({
                 onClick: () => setImportNotice(null),
               }, tr('dismissBtn')),
             ) : null,
+            upgradeNotice ? h('div', { className: 'dbr-banner dbr-banner-success', role: 'status' },
+              h('span', { className: 'dbr-banner-text' },
+                upgradeNotice.count > 1
+                  ? tr('upgradedBannerMany', { count: upgradeNotice.count })
+                  : tr('upgradedBanner', { title: upgradeNotice.title }),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'dbr-btn dbr-btn-sm',
+                onClick: () => setUpgradeNotice(null),
+              }, tr('dismissBtn')),
+            ) : null,
+            activeBook && isLegacyBook(activeBook) ? h('div', { className: 'dbr-banner dbr-banner-info', role: 'status' },
+              h('span', { className: 'dbr-banner-text' }, tr('legacyLayoutHint')),
+              h('button', {
+                type: 'button',
+                className: 'dbr-btn dbr-btn-sm',
+                disabled: Boolean(busyKind),
+                title: tr('upgradeBtnHint'),
+                onClick: () => requestUpgrade(activeBook.id),
+              }, tr('updateLayoutBtn')),
+            ) : null,
           )
 
           // 书架视图
           if (!activeBook) {
             return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-shelf', ...dropHandlers },
               h('style', null, STYLES),
+              renderUpgradeInput(),
               h('input', {
                 ref: fileInputRef,
                 type: 'file',
@@ -1698,6 +1849,13 @@ window.__ModuleLoader__.load({
                                 disabled: Boolean(busyKind),
                                 onClick: () => handleExportSingle(book.id, false),
                               }, tr('exportRecordBtn')) : null,
+                              isLegacyBook(book) ? h('button', {
+                                type: 'button',
+                                className: 'dbr-btn dbr-btn-sm',
+                                disabled: Boolean(busyKind),
+                                title: tr('upgradeBtnHint'),
+                                onClick: () => requestUpgrade(book.id),
+                              }, tr('updateLayoutBtn')) : null,
                               isConfirming
                                 ? h(React.Fragment, null,
                                     h('button', {
@@ -1802,6 +1960,7 @@ window.__ModuleLoader__.load({
 
           return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-view', ...dropHandlers },
             h('style', null, STYLES),
+            renderUpgradeInput(),
             h('div', { className: `dbr-progress-track${busyKind ? ' is-active' : ''}`, 'aria-hidden': 'true' },
               busyKind ? h('div', { className: 'dbr-progress-bar' }) : null,
             ),
@@ -1832,6 +1991,13 @@ window.__ModuleLoader__.load({
                 activeBook.author ? h('p', { className: 'dbr-subtitle' }, activeBook.author) : null,
               ),
               h('div', { className: 'dbr-head-actions' },
+                isLegacyBook(activeBook) ? h('button', {
+                  type: 'button',
+                  className: 'dbr-btn',
+                  disabled: Boolean(busyKind),
+                  title: tr('upgradeBtnHint'),
+                  onClick: () => requestUpgrade(activeBook.id),
+                }, tr('updateLayoutBtn')) : null,
                 h('button', {
                   type: 'button',
                   className: `dbr-btn ${isFinished ? '' : 'dbr-btn-success'}`,
@@ -1907,12 +2073,22 @@ window.__ModuleLoader__.load({
                       ),
                     ),
                     h('article', { ref: articleRef, className: 'dbr-article' },
-                      paragraphs.map((para) => h('p', {
-                        key: para.start,
-                        'data-start': para.start,
-                        'data-end': para.end,
-                        className: `dbr-para${isParaLocated(para) ? ' is-located' : ''}`,
-                      }, para.text)),
+                      renderItems.map((item, index) => item.kind === 'figure'
+                        ? h('figure', { key: `figure-${index}-${item.asset}`, className: 'dbr-figure' },
+                            h('img', {
+                              className: 'dbr-figure-img',
+                              src: assetUrl(activeBook.id, item.asset),
+                              alt: item.alt || tr('figureAlt'),
+                              loading: 'lazy',
+                              draggable: false,
+                            }),
+                          )
+                        : h('p', {
+                            key: `para-${item.start}-${index}`,
+                            'data-start': item.start,
+                            'data-end': item.end,
+                            className: `dbr-para${isParaLocated(item) ? ' is-located' : ''}`,
+                          }, item.text)),
                     ),
                     h('nav', { className: 'dbr-chapter-nav' },
                       h('button', {

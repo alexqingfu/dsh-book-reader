@@ -10,6 +10,7 @@ import {
   exportBook,
   exportFinished,
   getBook,
+  getBookAsset,
   getChapter,
   importBook,
   importBookFromPath,
@@ -17,6 +18,7 @@ import {
   listShelf,
   markFinished,
   reopenBook,
+  reparseBook,
   resolveConfiguredDir,
   setProgress,
   updateNote,
@@ -152,11 +154,39 @@ class BookRouter {
   }
 
   async handle(req, res) {
+    const action = actionFromRequest(req)
+    if (req.method === 'GET') {
+      // 书内插图只按「书号 + 解析时生成的资源名」读取，不接受任意路径。
+      try {
+        if (!action.startsWith('asset/')) throw new BookStoreError('不支持这个请求。', 'unknown-action', 404)
+        const parts = action.split('/')
+        if (parts.length !== 3) throw new BookStoreError('找不到这张图片。', 'asset-not-found', 404)
+        let bookId
+        let assetName
+        try {
+          bookId = decodeURIComponent(parts[1])
+          assetName = decodeURIComponent(parts[2])
+        } catch {
+          throw new BookStoreError('找不到这张图片。', 'asset-not-found', 404)
+        }
+        const asset = await getBookAsset(this.dataDir, bookId, assetName)
+        res.writeHead(200, {
+          'content-type': asset.mime,
+          'content-length': asset.bytes.byteLength,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          ...(asset.isSvg ? { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" } : {}),
+        })
+        res.end(asset.bytes)
+      } catch (error) {
+        sendJson(res, Number(error?.status) || 404, { ok: false, error: String(error?.message || error), code: error?.code || 'book-reader-error' })
+      }
+      return
+    }
     if (req.method !== 'POST') {
       sendJson(res, 405, { ok: false, error: '只支持 POST 请求。' })
       return
     }
-    const action = actionFromRequest(req)
     try {
       const payload = await readJsonBody(req)
       const result = await this.dispatch(action, payload || {})
@@ -192,6 +222,13 @@ class BookRouter {
           ? await importReadingRecord(this.dataDir, filename, buffer)
           : await importBook(this.dataDir, filename, buffer)
         return { ...result, book: result.book }
+      }
+      case 'reparse': {
+        const dataBase64 = String(payload.dataBase64 || '')
+        if (!dataBase64) throw new BookStoreError('没有收到原始图书文件。', 'missing-book-data', 400)
+        const buffer = Buffer.from(dataBase64, 'base64')
+        if (!buffer.byteLength) throw new BookStoreError('图书文件是空的。', 'empty-book-data', 400)
+        return reparseBook(this.dataDir, payload.id, String(payload.filename || 'book'), buffer)
       }
       case 'delete':
         return deleteBook(this.dataDir, payload.id)
@@ -314,7 +351,9 @@ function createBookReaderTool(router) {
           break
         case 'import_file':
           result = await importBookFromPath(router.dataDir, args?.file_path)
-          summary = `已导入《${result.book.title}》（${result.book.chapterCount} 章，${result.book.charCount} 字）。`
+          summary = result.upgraded
+            ? `已按新版重新排版《${result.book.title}》（${result.book.chapterCount} 章，${result.book.charCount} 字），笔记和进度已保留。`
+            : `已导入《${result.book.title}》（${result.book.chapterCount} 章，${result.book.charCount} 字）。`
           break
         case 'get_book':
           result = await router.dispatch('book', { id: args?.book_id })
