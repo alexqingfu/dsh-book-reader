@@ -8,10 +8,14 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'book-reader'
     const NS = 'dshBookReader'
     const API_PREFIX = '/api/dsh-book-reader'
+    const IMPORTABLE_EXTENSIONS = ['.txt', '.text', '.md', '.markdown', '.epub', '.pdf', '.json']
+    // 后端请求体上限 120 MB，图书要转成 Base64 传输，原始文件留出余量后限制在 85 MB。
+    const MAX_IMPORT_FILE_BYTES = 85 * 1024 * 1024
+    const MAX_IMPORT_FILE_MB = Math.floor(MAX_IMPORT_FILE_BYTES / (1024 * 1024))
 
     const ZH_DICT = {
       panelTitle: '读书台',
-      headerSubtitle: '导入本地图书直接阅读，划选不懂的段落问 AI、记笔记；也能把别人带笔记和答疑的记录包当成一本书导入，接着往下改',
+      headerSubtitle: '把桌面文件拖进窗口，或点「导入图书 / 记录包」添加图书；阅读时划选段落问 AI、记笔记，也能导入别人带笔记和答疑的记录包继续改',
       importBtn: '导入图书 / 记录包',
       importingBtn: '正在导入…',
       exportAllBtn: '导出全部已读完',
@@ -21,7 +25,7 @@ window.__ModuleLoader__.load({
       statQuestions: '答疑 {count} 条',
       emptyTitle: '书架还是空的',
       emptyDesc: '支持导入 TXT、Markdown、EPUB 与文字版 PDF，也能导入别人导出的 .reading-record.json 读书记录包——它会带着对方的笔记和 AI 答疑一起成为书架上的一本书。',
-      emptyStep1: '1. 导入本地图书（TXT / MD / EPUB / PDF）',
+      emptyStep1: '1. 把图书文件拖进窗口，或点「导入图书 / 记录包」',
       emptyStep2: '2. 阅读时划选任意段落，一键问 AI 或记笔记',
       emptyStep3: '3. 标记读完后导出记录包，别人也能导入你的想法继续读',
       statusFinished: '已读完',
@@ -81,6 +85,12 @@ window.__ModuleLoader__.load({
       cancelEditBtn: '取消',
       exportedBannerSingle: '已导出《{title}》记录包：{path}',
       exportedBannerMulti: '已导出 {count} 本已读完图书至：{dir}',
+      importedBanner: '已添加 {count} 本书到书架。',
+      unsupportedFile: '不支持的格式，请选择 TXT、Markdown、EPUB、文字版 PDF 或读书记录包。',
+      emptyFile: '这个文件是空的，没有内容可导入。',
+      oversizeFile: '文件超过 {limit} MB，太大了，暂时无法导入。',
+      dropOverlayTitle: '松开鼠标，添加图书',
+      dropOverlayHint: '支持 TXT / Markdown / EPUB / 文字版 PDF，也能添加读书记录包',
       dismissBtn: '关闭',
       busyImporting: '正在解析并导入图书…',
       busyAsking: '正在结合章节上下文向 AI 请教…',
@@ -90,7 +100,7 @@ window.__ModuleLoader__.load({
 
     const EN_DICT = {
       panelTitle: 'Book reader',
-      headerSubtitle: 'Import local books to read, ask AI about selections and take notes — or import a reading-record bundle someone shared and keep annotating on top of it',
+      headerSubtitle: 'Drop files from your desktop into this window, or use the button, to add books and reading-record bundles; select passages to ask AI and take notes',
       importBtn: 'Import book / bundle',
       importingBtn: 'Importing…',
       exportAllBtn: 'Export all finished',
@@ -100,7 +110,7 @@ window.__ModuleLoader__.load({
       statQuestions: '{count} Q&As',
       emptyTitle: 'Your bookshelf is empty',
       emptyDesc: 'Import TXT, Markdown, EPUB, or text-layer PDF books — or someone\'s .reading-record.json bundle, which joins your shelf as a book with their notes and AI Q&As.',
-      emptyStep1: '1. Import local books (TXT / MD / EPUB / PDF)',
+      emptyStep1: '1. Drag book files into this window, or click Import',
       emptyStep2: '2. Select any passage to ask AI or save a note',
       emptyStep3: '3. Mark finished and export so others can import your notes and keep going',
       statusFinished: 'Finished',
@@ -160,6 +170,12 @@ window.__ModuleLoader__.load({
       cancelEditBtn: 'Cancel',
       exportedBannerSingle: 'Exported "{title}" bundle: {path}',
       exportedBannerMulti: 'Exported {count} finished books to: {dir}',
+      importedBanner: 'Added {count} books to your shelf.',
+      unsupportedFile: 'Unsupported format. Choose TXT, Markdown, EPUB, a text-layer PDF, or a reading-record bundle.',
+      emptyFile: 'This file is empty, so there is nothing to import.',
+      oversizeFile: 'This file is larger than {limit} MB and cannot be imported right now.',
+      dropOverlayTitle: 'Drop to add books',
+      dropOverlayHint: 'TXT / Markdown / EPUB / text-layer PDF, or a reading-record bundle',
       dismissBtn: 'Dismiss',
       busyImporting: 'Parsing and importing book…',
       busyAsking: 'Asking AI with chapter context…',
@@ -279,6 +295,7 @@ window.__ModuleLoader__.load({
 
     const STYLES = `
 .dbr-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -288,6 +305,41 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
   overflow: hidden;
+}
+.dbr-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);
+  pointer-events: none;
+}
+.dbr-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, 100%);
+  box-sizing: border-box;
+  padding: 36px 28px;
+  border-radius: 16px;
+  border: 2px dashed var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  text-align: center;
+}
+.dbr-drop-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-primary);
+}
+.dbr-drop-hint {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
 }
 .dbr-progress-track {
   position: relative;
@@ -1007,12 +1059,15 @@ window.__ModuleLoader__.load({
           const fileInputRef = React.useRef(null)
           const articleRef = React.useRef(null)
           const articleScrollRef = React.useRef(null)
+          const dragDepthRef = React.useRef(0)
 
           const [shelf, setShelf] = React.useState([])
           const [modelInfo, setModelInfo] = React.useState({ active: null, providers: [] })
           const [busyKind, setBusyKind] = React.useState('')
           const [errorMsg, setErrorMsg] = React.useState('')
           const [exportNotice, setExportNotice] = React.useState(null)
+          const [importNotice, setImportNotice] = React.useState(null)
+          const [dragActive, setDragActive] = React.useState(false)
           const [confirmDeleteId, setConfirmDeleteId] = React.useState('')
 
           // 阅读器状态
@@ -1094,6 +1149,7 @@ window.__ModuleLoader__.load({
           const openBook = React.useCallback(async (bookId) => {
             setErrorMsg('')
             setExportNotice(null)
+            setImportNotice(null)
             try {
               const { book, record } = await callApi('book', { id: bookId })
               setActiveBook(book)
@@ -1118,29 +1174,130 @@ window.__ModuleLoader__.load({
             })
           }, [refreshShelf])
 
-          const handleFilesSelected = async (event) => {
-            const files = Array.from(event.target.files || [])
-            event.target.value = ''
-            if (!files.length) return
+          const fileProblem = (file) => {
+            const name = String(file?.name || '')
+            if (!IMPORTABLE_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext))) {
+              return tr('unsupportedFile')
+            }
+            if (!file.size) return tr('emptyFile')
+            if (file.size > MAX_IMPORT_FILE_BYTES) return tr('oversizeFile', { limit: MAX_IMPORT_FILE_MB })
+            return ''
+          }
+
+          const importFiles = async (fileList) => {
+            const files = Array.from(fileList || [])
+            if (!files.length || busyKind) return
             setErrorMsg('')
+            setImportNotice(null)
             setBusyKind('import')
+            let importedCount = 0
+            let lastImported = null
+            const failures = []
+            const describeFailure = (file, message) => (files.length > 1 ? `${file.name}：${message}` : `《${file.name}》：${message}`)
             try {
-              let lastImported = null
               for (const file of files) {
-                const bytes = new Uint8Array(await file.arrayBuffer())
-                const dataBase64 = bytesToBase64(bytes)
-                lastImported = await callApi('import', { filename: file.name, dataBase64 })
+                const problem = fileProblem(file)
+                if (problem) {
+                  failures.push(describeFailure(file, problem))
+                  continue
+                }
+                try {
+                  const bytes = new Uint8Array(await file.arrayBuffer())
+                  const dataBase64 = bytesToBase64(bytes)
+                  lastImported = await callApi('import', { filename: file.name, dataBase64 })
+                  importedCount += 1
+                } catch (err) {
+                  failures.push(describeFailure(file, String(err?.message || err)))
+                }
               }
               await refreshShelf()
-              if (files.length === 1 && lastImported?.book?.id) {
-                await openBook(lastImported.book.id)
+              if (failures.length) {
+                setErrorMsg(failures.join('；'))
               }
-            } catch (err) {
-              setErrorMsg(String(err?.message || err))
+              // 阅读中拖入只加入书架并保留当前进度，书架上单本导入后直接打开。
+              if (!activeBook && !failures.length && files.length === 1 && lastImported?.book?.id) {
+                await openBook(lastImported.book.id)
+              } else if (importedCount > 0) {
+                setImportNotice({ count: importedCount })
+              }
             } finally {
               setBusyKind('')
             }
           }
+
+          const handleFilesSelected = (event) => {
+            const files = Array.from(event.target.files || [])
+            event.target.value = ''
+            void importFiles(files)
+          }
+
+          const hasDraggedFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files')
+
+          const handleDragEnter = (event) => {
+            if (!hasDraggedFiles(event)) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (busyKind) return
+            dragDepthRef.current += 1
+            setDragActive(true)
+          }
+
+          const handleDragOver = (event) => {
+            if (!hasDraggedFiles(event)) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (event.dataTransfer) event.dataTransfer.dropEffect = busyKind ? 'none' : 'copy'
+          }
+
+          const handleDragLeave = (event) => {
+            if (dragDepthRef.current === 0 && !hasDraggedFiles(event)) return
+            event.preventDefault()
+            event.stopPropagation()
+            dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+            if (dragDepthRef.current === 0) setDragActive(false)
+          }
+
+          const handleDrop = (event) => {
+            if (!hasDraggedFiles(event)) return
+            event.preventDefault()
+            event.stopPropagation()
+            dragDepthRef.current = 0
+            setDragActive(false)
+            if (busyKind) return
+            void importFiles(event.dataTransfer?.files)
+          }
+
+          React.useEffect(() => {
+            if (!dragActive) return undefined
+            const resetDrag = () => {
+              dragDepthRef.current = 0
+              setDragActive(false)
+            }
+            window.addEventListener('drop', resetDrag)
+            window.addEventListener('dragend', resetDrag)
+            window.addEventListener('blur', resetDrag)
+            return () => {
+              window.removeEventListener('drop', resetDrag)
+              window.removeEventListener('dragend', resetDrag)
+              window.removeEventListener('blur', resetDrag)
+            }
+          }, [dragActive])
+
+          const dropHandlers = {
+            onDragEnter: handleDragEnter,
+            onDragOver: handleDragOver,
+            onDragLeave: handleDragLeave,
+            onDrop: handleDrop,
+          }
+
+          const renderDropOverlay = () => dragActive
+            ? h('div', { className: 'dbr-drop-overlay', 'aria-hidden': 'true' },
+                h('div', { className: 'dbr-drop-card' },
+                  h('div', { className: 'dbr-drop-title' }, tr('dropOverlayTitle')),
+                  h('div', { className: 'dbr-drop-hint' }, tr('dropOverlayHint')),
+                ),
+              )
+            : null
 
           const handleDeleteBook = async (bookId) => {
             setErrorMsg('')
@@ -1423,11 +1580,19 @@ window.__ModuleLoader__.load({
                 }, tr('dismissBtn')),
               ),
             ) : null,
+            importNotice ? h('div', { className: 'dbr-banner dbr-banner-success', role: 'status' },
+              h('span', { className: 'dbr-banner-text' }, tr('importedBanner', { count: importNotice.count })),
+              h('button', {
+                type: 'button',
+                className: 'dbr-btn dbr-btn-sm',
+                onClick: () => setImportNotice(null),
+              }, tr('dismissBtn')),
+            ) : null,
           )
 
           // 书架视图
           if (!activeBook) {
-            return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-shelf' },
+            return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-shelf', ...dropHandlers },
               h('style', null, STYLES),
               h('input', {
                 ref: fileInputRef,
@@ -1557,6 +1722,7 @@ window.__ModuleLoader__.load({
                       ),
                 ),
               ),
+              renderDropOverlay(),
             )
           }
 
@@ -1634,7 +1800,7 @@ window.__ModuleLoader__.load({
             ),
           )
 
-          return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-view' },
+          return h('div', { className: 'dbr-root', 'data-panel': 'dsh-book-reader-view', ...dropHandlers },
             h('style', null, STYLES),
             h('div', { className: `dbr-progress-track${busyKind ? ' is-active' : ''}`, 'aria-hidden': 'true' },
               busyKind ? h('div', { className: 'dbr-progress-bar' }) : null,
@@ -2008,6 +2174,7 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
+            renderDropOverlay(),
           )
         }
 
