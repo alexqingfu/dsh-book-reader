@@ -20,6 +20,9 @@ window.__ModuleLoader__.load({
       importBtn: '导入图书 / 记录包',
       importingBtn: '正在导入…',
       exportAllBtn: '导出全部已读完',
+      sidePanelShow: '答疑与笔记 ({count})',
+      sidePanelHide: '收起答疑与笔记',
+      sidePanelHint: '展开或收起右侧的答疑与笔记，正文会自动变宽',
       statBooks: '藏书 {count} 本',
       statFinished: '已读完 {count} 本',
       statNotes: '笔记 {count} 条',
@@ -112,6 +115,9 @@ window.__ModuleLoader__.load({
       importBtn: 'Import book / bundle',
       importingBtn: 'Importing…',
       exportAllBtn: 'Export all finished',
+      sidePanelShow: 'Q&A and notes ({count})',
+      sidePanelHide: 'Hide Q&A and notes',
+      sidePanelHint: 'Show or hide the Q&A and notes panel so the text can use more space',
       statBooks: '{count} books',
       statFinished: '{count} finished',
       statNotes: '{count} notes',
@@ -651,20 +657,33 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 8px;
 }
+.dbr-reader-head {
+  padding: 14px clamp(16px, 2.5vw, 28px) 12px;
+}
 .dbr-reader-shell {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 340px;
+  grid-template-columns: 200px minmax(0, 1fr) minmax(280px, 310px);
   overflow: hidden;
 }
 .dbr-reader-shell.is-toc-hidden {
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 310px);
+}
+.dbr-reader-shell.is-side-hidden {
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+.dbr-reader-shell.is-toc-hidden.is-side-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 @media (max-width: 1024px) {
   .dbr-reader-shell,
   .dbr-reader-shell.is-toc-hidden {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  }
+  .dbr-reader-shell.is-side-hidden,
+  .dbr-reader-shell.is-toc-hidden.is-side-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
   .dbr-toc-col {
     display: none;
@@ -672,7 +691,9 @@ window.__ModuleLoader__.load({
 }
 @media (max-width: 760px) {
   .dbr-reader-shell,
-  .dbr-reader-shell.is-toc-hidden {
+  .dbr-reader-shell.is-toc-hidden,
+  .dbr-reader-shell.is-side-hidden,
+  .dbr-reader-shell.is-toc-hidden.is-side-hidden {
     display: flex;
     flex-direction: column;
     overflow-y: auto;
@@ -750,10 +771,11 @@ window.__ModuleLoader__.load({
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px clamp(20px, 4vw, 44px) 48px;
+  padding: 24px clamp(20px, 3vw, 48px) 56px;
 }
 .dbr-article-wrap {
-  max-width: 680px;
+  width: 100%;
+  max-width: 820px;
   margin: 0 auto;
 }
 .dbr-chapter-head {
@@ -761,13 +783,13 @@ window.__ModuleLoader__.load({
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 22px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
 .dbr-chapter-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -777,13 +799,13 @@ window.__ModuleLoader__.load({
   white-space: nowrap;
 }
 .dbr-article {
-  font-size: 16px;
-  line-height: 1.85;
+  font-size: 18px;
+  line-height: 1.9;
   color: var(--dsw-alias-label-primary);
   user-select: text;
 }
 .dbr-para {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding: 2px 4px;
   border-radius: 6px;
   white-space: pre-wrap;
@@ -1116,6 +1138,8 @@ window.__ModuleLoader__.load({
           const [activeRecord, setActiveRecord] = React.useState(null)
           const [activeChapter, setActiveChapter] = React.useState(null)
           const [tocVisible, setTocVisible] = React.useState(true)
+          // 阅读优先：答疑与笔记栏默认收起，把宽度留给正文；选中段落后点问 AI / 记笔记会自动展开。
+          const [sidePanelVisible, setSidePanelVisible] = React.useState(false)
           const [sideTab, setSideTab] = React.useState('ai')
           const [scopeFilter, setScopeFilter] = React.useState('chapter')
           const [selection, setSelection] = React.useState(null)
@@ -1192,6 +1216,7 @@ window.__ModuleLoader__.load({
             setExportNotice(null)
             setImportNotice(null)
             setUpgradeNotice(null)
+            setSidePanelVisible(false)
             try {
               const { book, record } = await callApi('book', { id: bookId })
               setActiveBook(book)
@@ -1664,7 +1689,9 @@ window.__ModuleLoader__.load({
           const totalNotesCount = shelf.reduce((sum, b) => sum + (Number(b.noteCount) || 0), 0)
           const totalQuestionsCount = shelf.reduce((sum, b) => sum + (Number(b.questionCount) || 0), 0)
 
-          const isLegacyBook = (book) => Boolean(book) && !book.importedFromRecord && (Number(book.parseVersion) || 1) < CURRENT_PARSE_VERSION
+          // 只有服务端明确报告旧版解析版本时才提示更新；老后端不返回 parseVersion，不误报。
+          const isLegacyBook = (book) => Boolean(book) && !book.importedFromRecord
+            && Number.isFinite(Number(book.parseVersion)) && Number(book.parseVersion) < CURRENT_PARSE_VERSION
 
           const busyLabel = busyKind === 'import'
             ? tr('busyImporting')
@@ -1964,7 +1991,7 @@ window.__ModuleLoader__.load({
             h('div', { className: `dbr-progress-track${busyKind ? ' is-active' : ''}`, 'aria-hidden': 'true' },
               busyKind ? h('div', { className: 'dbr-progress-bar' }) : null,
             ),
-            h('header', { className: 'dbr-head' },
+            h('header', { className: 'dbr-head dbr-reader-head' },
               h('div', { className: 'dbr-head-main' },
                 h('div', { className: 'dbr-title-row' },
                   h('button', {
@@ -2000,6 +2027,14 @@ window.__ModuleLoader__.load({
                 }, tr('updateLayoutBtn')) : null,
                 h('button', {
                   type: 'button',
+                  className: `dbr-btn${sidePanelVisible ? ' dbr-btn-primary' : ''}`,
+                  title: tr('sidePanelHint'),
+                  'aria-expanded': sidePanelVisible,
+                  'aria-controls': 'dbr-side-panel',
+                  onClick: () => setSidePanelVisible((visible) => !visible),
+                }, sidePanelVisible ? tr('sidePanelHide') : tr('sidePanelShow', { count: allNotes.length + allQuestions.length })),
+                h('button', {
+                  type: 'button',
                   className: `dbr-btn ${isFinished ? '' : 'dbr-btn-success'}`,
                   disabled: Boolean(busyKind),
                   onClick: handleToggleFinish,
@@ -2019,7 +2054,7 @@ window.__ModuleLoader__.load({
               ),
             ),
             renderBanners(),
-            h('div', { className: `dbr-reader-shell${tocVisible ? '' : ' is-toc-hidden'}` },
+            h('div', { className: `dbr-reader-shell${tocVisible ? '' : ' is-toc-hidden'}${sidePanelVisible ? '' : ' is-side-hidden'}` },
               // 左侧目录栏
               tocVisible ? h('aside', { className: 'dbr-toc-col' },
                 h('div', { className: 'dbr-col-header' }, `${tr('tocTitle')} (${chapters.length})`),
@@ -2042,12 +2077,18 @@ window.__ModuleLoader__.load({
                         h('button', {
                           type: 'button',
                           className: 'dbr-btn dbr-btn-sm dbr-btn-primary',
-                          onClick: () => setSideTab('ai'),
+                          onClick: () => {
+                            setSideTab('ai')
+                            setSidePanelVisible(true)
+                          },
                         }, tr('askSelectionBtn')),
                         h('button', {
                           type: 'button',
                           className: 'dbr-btn dbr-btn-sm',
-                          onClick: () => setSideTab('notes'),
+                          onClick: () => {
+                            setSideTab('notes')
+                            setSidePanelVisible(true)
+                          },
                         }, tr('noteSelectionBtn')),
                         h('button', {
                           type: 'button',
@@ -2114,8 +2155,8 @@ window.__ModuleLoader__.load({
                 ),
               ),
 
-              // 右侧 AI 答疑与读书笔记栏
-              h('aside', { className: 'dbr-side-col' },
+              // 右侧 AI 答疑与读书笔记栏：默认收起，按需展开
+              sidePanelVisible ? h('aside', { id: 'dbr-side-panel', className: 'dbr-side-col' },
                 h('div', { className: 'dbr-tabs', role: 'tablist' },
                   h('button', {
                     type: 'button',
@@ -2348,7 +2389,7 @@ window.__ModuleLoader__.load({
                               : visibleNotes.map((note) => renderNoteCard(note)),
                       ),
                 ),
-              ),
+              ) : null,
             ),
             renderDropOverlay(),
           )
